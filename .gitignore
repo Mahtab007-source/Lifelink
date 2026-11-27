@@ -1,0 +1,42 @@
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Vercel
+.vercel/
+*.db.bak*
+.claude/
+.mcp.json
+skills-lock.json
+
+# Frontend tooling
+node_modules/
+.neon
+
+.vercel
+.env*
+!.env.example
