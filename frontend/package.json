@@ -1,0 +1,12 @@
+{
+  "name": "lifelink-frontend",
+  "private": true,
+  "description": "LifeLink frontend (vanilla JS + Tailwind). Served by FastAPI at /app.",
+  "scripts": {
+    "build:css": "tailwindcss -i src/input.css -o css/app.css --minify",
+    "watch:css": "tailwindcss -i src/input.css -o css/app.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

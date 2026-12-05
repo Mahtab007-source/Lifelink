@@ -1,0 +1,15 @@
+{
+  "name": "lifelink",
+  "private": true,
+  "description": "Build tooling for LifeLink. The app is FastAPI; Vercel doesn't use this file.",
+  "scripts": {
+    "build": "cd frontend && tailwindcss -c tailwind.config.js -i src/input.css -o css/app.css --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.8",
+    "@neon/env": "^2.1.11"
+  }
+}
