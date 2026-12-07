@@ -1,0 +1,1464 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LifeLink - Project Documentation</title><style>
+:root { --ink:#0f172a; --muted:#475569; --line:#e2e8f0; --brand:#be123c; --soft:#fff1f2; --code:#f8fafc; }
+* { box-sizing: border-box; }
+body { margin:0; background:#fff; color:var(--ink); font:15px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+main { max-width: 900px; margin: 0 auto; padding: 48px 24px 80px; }
+h1 { font-size: 2.1rem; line-height:1.2; margin: 0 0 .25rem; color: var(--brand); letter-spacing:-.02em; }
+h2 { font-size: 1.5rem; margin: 2.6rem 0 .8rem; padding-bottom:.35rem; border-bottom: 2px solid var(--soft); break-after: avoid; }
+h3 { font-size: 1.2rem; margin: 2rem 0 .6rem; color: var(--brand); break-after: avoid; }
+h4 { font-size: 1.05rem; margin: 1.6rem 0 .5rem; break-after: avoid; }
+p, li { color: var(--ink); }
+a { color: var(--brand); text-decoration: none; }
+a:hover { text-decoration: underline; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 2rem 0; }
+code { font: .86em/1.4 Consolas, "Cascadia Mono", ui-monospace, monospace; background: var(--code); border: 1px solid var(--line); border-radius: 4px; padding: .05em .35em; }
+pre { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; break-inside: avoid; }
+pre code { background: none; border: 0; padding: 0; color: inherit; font-size: inherit; }
+table { width: 100%; border-collapse: collapse; margin: .8rem 0 1.2rem; font-size: .9em; break-inside: auto; }
+.table-wrap { overflow-x: auto; }
+th, td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
+th { background: #f8fafc; font-weight: 600; }
+tr { break-inside: avoid; }
+blockquote { margin: 1rem 0; padding: .6rem 1rem; background: var(--soft); border-left: 4px solid var(--brand); border-radius: 0 8px 8px 0; color: var(--ink); }
+blockquote p { margin: .2rem 0; }
+@media print {
+  main { max-width: none; padding: 0; }
+  body { font-size: 11pt; }
+  h2 { break-before: page; }
+  h2:first-of-type { break-before: avoid; }
+  a { color: var(--ink); }
+  pre { white-space: pre-wrap; }
+}
+</style></head>
+<body><main><h1 id="lifelink--blood-donation-management-system">LifeLink — Blood Donation Management System</h1>
+<p><strong>Project documentation · CSE471 · Version 2.0 · November 2026</strong></p>
+<p>LifeLink connects blood donors, recipients and blood banks across Dhaka. Recipients post emergency requests; the system finds compatible, eligible donors nearby, alerts them by SMS and in-app notification, tracks blood stock at hospitals and blood banks, screens donor eligibility with an AI assistant, and gives administrators analytics and a complete audit trail.</p>
+<hr />
+<h2 id="contents">Contents</h2>
+<ol>
+<li><a href="#1-system-architecture--tech-stack">System architecture &amp; tech stack</a></li>
+<li><a href="#2-the-12-features-by-division">The 12 features, by division</a>
+<ul>
+<li><a href="#division-1--core-donor--blood-bank-management">Division 1 — Core donor &amp; blood bank management</a></li>
+<li><a href="#division-2--real-time-geo-location--instant-alerts">Division 2 — Real-time geo-location &amp; instant alerts</a></li>
+<li><a href="#division-3--ai-intelligence--admin-analytics">Division 3 — AI intelligence &amp; admin analytics</a></li>
+</ul>
+</li>
+<li><a href="#3-live-demo-walkthrough-script-under-5-minutes">Live demo walkthrough script (under 5 minutes)</a></li>
+<li><a href="#appendix-a--complete-api-reference">Appendix A — Complete API reference</a></li>
+<li><a href="#appendix-b--configuration-reference">Appendix B — Configuration reference</a></li>
+</ol>
+<hr />
+<h2 id="1-system-architecture--tech-stack">1. System architecture &amp; tech stack</h2>
+<h3 id="11-overview">1.1 Overview</h3>
+<p>LifeLink is a single deployable FastAPI application. The same process serves the REST API and the browser frontend (a vanilla-JavaScript single-page app at <code>/app/</code>), so there is no separate frontend server and no cross-origin configuration. Data lives in SQLite for development or PostgreSQL in production; the schema is managed by Alembic migrations, applied with <code>python migrate.py</code> rather than on startup. The app can deploy to Vercel as a single function backed by Neon PostgreSQL.</p>
+<p>External services are all optional and all have a built-in fallback, so the complete system runs offline with no paid accounts:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>External service</th>
+<th>Used for</th>
+<th>Without a key / when it fails</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OpenStreetMap tiles</td>
+<td>Map background (Leaflet)</td>
+<td>Maps show markers on a blank background</td>
+</tr>
+<tr>
+<td>Textbelt</td>
+<td>Real SMS delivery</td>
+<td>Message is recorded in the SMS demo console</td>
+</tr>
+<tr>
+<td>Google Gemini or Groq</td>
+<td>Conversational screener replies</td>
+<td>Deterministic built-in assistant answers</td>
+</tr>
+<tr>
+<td>Nominatim (OSM geocoder)</td>
+<td>Geocoding typed addresses</td>
+<td>Request is saved without coordinates</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="12-architecture-diagram">1.2 Architecture diagram</h3>
+<pre><code> ┌──────────────────────────────── Browser ─────────────────────────────────┐
+ │  LifeLink SPA  (frontend/: vanilla JS modules + Tailwind CSS)            │
+ │  hash router · role-based navigation · notification bell (polls 10 s)    │
+ │  Leaflet maps (OSM tiles) · Chart.js charts                              │
+ └───────────────┬──────────────────────────────────────────────────────────┘
+                 │  HTTPS / JSON      Authorization: Bearer &lt;JWT&gt;
+ ┌───────────────▼──────────────── FastAPI (app/) ──────────────────────────┐
+ │  Middleware:  CORS  →  AuditMiddleware (logs every write + export)       │
+ │                                                                          │
+ │  Routers (app/routers/)              Services (app/services/)            │
+ │  ├─ auth_router        /auth         ├─ blood.py      compatibility,     │
+ │  ├─ donors_router      /donors       │                90-day cooldown    │
+ │  ├─ requests_router    /requests     ├─ workflow.py   status machine,    │
+ │  ├─ facilities_router  /facilities,  │                alert dispatch     │
+ │  │                     /inventory    ├─ matcher.py    AI #1 scoring      │
+ │  ├─ notifications_router             ├─ screener.py   AI #2 rules + LLM  │
+ │  ├─ ai_router          /matcher,     ├─ notifications.py  in-app + SMS   │
+ │  │                     /screener     ├─ audit.py      audit middleware   │
+ │  ├─ admin_*            /admin/...    ├─ geo.py        haversine, geocode │
+ │  └─ static files       /app/         └─ analytics.py  event log          │
+ │                                                                          │
+ │  Alert dispatch: SMS and in-app alerts finish before the response        │
+ └───────┬──────────────────────────────┬───────────────────────┬──────────┘
+         │ SQLAlchemy 2.0               │ HTTPS (optional)       │ HTTPS (optional)
+ ┌───────▼────────┐            ┌────────▼────────┐     ┌────────▼─────────┐
+ │ SQLite / Postgres│          │ Textbelt SMS API │     │ Gemini / Groq LLM│
+ │ (Alembic schema) │          └──────────────────┘     └──────────────────┘
+ └──────────────────┘
+</code></pre>
+<h3 id="13-how-a-request-flows-through-the-system">1.3 How a request flows through the system</h3>
+<ol>
+<li><strong>Browser.</strong> A page calls <code>api()</code> in <code>frontend/js/api.js</code>, which attaches the JWT from login and turns errors into readable toasts. A 401 logs the user out cleanly.</li>
+<li><strong>Middleware.</strong> CORS runs first. <code>AuditMiddleware</code> lets the request through, and after the response it records an audit row for every <code>POST/PUT/PATCH/DELETE</code> and every CSV export.</li>
+<li><strong>Authentication &amp; roles.</strong> Protected endpoints declare <code>Depends(get_current_user)</code> or <code>Depends(require_roles(...))</code>. The JWT is decoded, the user is loaded, deactivated users are rejected (403), and the role is checked (403 if wrong).</li>
+<li><strong>Router → service.</strong> Routers validate input with Pydantic schemas and call services for domain logic (eligibility, compatibility, scoring, workflow).</li>
+<li><strong>Database.</strong> SQLAlchemy writes through a per-request session.</li>
+<li><strong>Alert dispatch.</strong> Donor alerts are sent and saved before the response is returned, because serverless functions can freeze afterwards. SMS messages go out in parallel to keep the wait short.</li>
+</ol>
+<h3 id="14-tech-stack">1.4 Tech stack</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Technology</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Language</td>
+<td>Python 3.13</td>
+<td>Course standard; rich ecosystem</td>
+</tr>
+<tr>
+<td>Web framework</td>
+<td>FastAPI 0.12x + Uvicorn</td>
+<td>Async, automatic OpenAPI docs at <code>/docs</code>, dependency-injected auth</td>
+</tr>
+<tr>
+<td>Validation</td>
+<td>Pydantic v2</td>
+<td>Request/response schemas, readable 422 errors</td>
+</tr>
+<tr>
+<td>ORM / DB</td>
+<td>SQLAlchemy 2.0; SQLite (dev) or PostgreSQL (prod)</td>
+<td>Same models on both databases</td>
+</tr>
+<tr>
+<td>Migrations</td>
+<td>Alembic (<code>python migrate.py</code>)</td>
+<td>Reproducible schema; 5 revisions</td>
+</tr>
+<tr>
+<td>Auth</td>
+<td>JWT (python-jose, HS256), passlib <code>pbkdf2_sha256</code></td>
+<td>Stateless tokens; salted password hashing</td>
+</tr>
+<tr>
+<td>Frontend</td>
+<td>Vanilla ES modules, Tailwind CSS 3.4 (prebuilt)</td>
+<td>No build step to run the app; served by FastAPI</td>
+</tr>
+<tr>
+<td>Maps</td>
+<td>Leaflet 1.9.4 + OpenStreetMap tiles</td>
+<td>Free, no API key</td>
+</tr>
+<tr>
+<td>Charts</td>
+<td>Chart.js 4.4.1</td>
+<td>Lightweight, accessible tooltips</td>
+</tr>
+<tr>
+<td>SMS</td>
+<td>Textbelt REST API + demo console fallback</td>
+<td>Free test mode, unlimited demo alerts</td>
+</tr>
+<tr>
+<td>AI (LLM)</td>
+<td>Google Gemini or Groq (Llama 3.1) — optional</td>
+<td>Free tiers; deterministic fallback</td>
+</tr>
+<tr>
+<td>Testing</td>
+<td>pytest + FastAPI TestClient; Playwright (Chrome)</td>
+<td>66 tests + full browser end-to-end run</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="15-project-structure">1.5 Project structure</h3>
+<pre><code>blood_donation_backend/
+├── app/
+│   ├── main.py              App setup: middleware, routers, /app static mount
+│   ├── auth.py              JWT creation/validation, require_roles()
+│   ├── database.py          Engine/session (SQLite or PostgreSQL)
+│   ├── models.py            SQLAlchemy models (9 tables)
+│   ├── schemas.py           Pydantic request/response schemas
+│   ├── routers/             HTTP endpoints, grouped by area
+│   └── services/            Business logic (blood, workflow, matcher, screener, notifications, audit, geo)
+├── api/index.py             Vercel entry point
+├── alembic/versions/        5 migrations (initial → geo/notifications → indexes → Phase 2 → timezone-aware timestamps)
+├── frontend/
+│   ├── index.html           App shell
+│   ├── js/                  api.js, app.js (router), ui.js, components.js, views/*.js (18 pages)
+│   ├── css/app.css          Prebuilt Tailwind CSS
+│   └── vendor/              Leaflet + Chart.js (no CDN dependency)
+├── tests/                   pytest suite (66 tests, includes a route-coverage check)
+├── scripts/                 e2e_browser.py (Playwright), smoke_test.py (live HTTP)
+├── seed.py                  Realistic Dhaka sample data
+├── migrate.py               Apply migrations (never run on startup)
+├── vercel.json              Vercel configuration
+├── pyproject.toml           Vercel entry point + dependencies
+├── run.py                   Start the server
+└── .env.example             All configuration options
+</code></pre>
+<h3 id="16-data-model">1.6 Data model</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose</th>
+<th>Key columns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>users</code></td>
+<td>Every account (admin, donor, recipient)</td>
+<td><code>email</code> (unique), <code>password</code> (hash), <code>role</code>, <code>blood_group</code>, <code>phone</code>, <code>location</code>, <code>latitude</code>, <code>longitude</code>, <code>is_active</code>, <code>is_approved</code></td>
+</tr>
+<tr>
+<td><code>donors</code></td>
+<td>Donor profile, one per donor user</td>
+<td><code>user_id</code> → users, <code>availability_status</code> (available / unavailable / donated_recently), <code>last_donation_date</code>, <code>total_donations</code>, <code>is_approved</code></td>
+</tr>
+<tr>
+<td><code>blood_requests</code></td>
+<td>Emergency requests</td>
+<td><code>requester_id</code> → users, <code>blood_group</code>, <code>quantity</code>, <code>urgency_level</code>, <code>status</code>, <code>hospital_name</code>, <code>facility_id</code> → facilities, <code>latitude</code>, <code>longitude</code>, <code>alerts_dispatched_at</code>, <code>fulfilled_at</code></td>
+</tr>
+<tr>
+<td><code>donations</code></td>
+<td>Completed donations</td>
+<td><code>donor_id</code> → users, <code>recipient_id</code>, <code>blood_request_id</code>, <code>facility_id</code>, <code>units</code>, <code>donation_date</code></td>
+</tr>
+<tr>
+<td><code>facilities</code></td>
+<td>Hospitals and blood banks</td>
+<td><code>name</code>, <code>facility_type</code> (hospital / blood_bank), <code>address</code>, <code>phone</code>, <code>latitude</code>, <code>longitude</code>, <code>open_24h</code></td>
+</tr>
+<tr>
+<td><code>blood_stock</code></td>
+<td>Units per blood group per facility</td>
+<td><code>facility_id</code> → facilities, <code>blood_group</code>, <code>units</code> (unique per facility + group)</td>
+</tr>
+<tr>
+<td><code>notifications</code></td>
+<td>In-app feed <strong>and</strong> SMS log</td>
+<td><code>user_id</code>, <code>channel</code> (in_app / sms), <code>kind</code>, <code>title</code>, <code>message</code>, <code>is_read</code>, <code>provider</code> (textbelt / demo), <code>status</code> (delivered / sent / demo / demo_fallback / failed), <code>meta</code> (JSON)</td>
+</tr>
+<tr>
+<td><code>audit_logs</code></td>
+<td>Automatic audit trail</td>
+<td><code>user_id</code>, <code>user_email</code>, <code>action</code>, <code>method</code>, <code>path</code>, <code>status_code</code>, <code>ip_address</code>, <code>details</code> (JSON), <code>created_at</code></td>
+</tr>
+<tr>
+<td><code>analytics_events</code></td>
+<td>Domain event log</td>
+<td><code>event_type</code> (e.g. <code>donation_recorded</code>, <code>request_approved</code>), <code>user_id</code>, <code>meta</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Relationships: a <strong>user</strong> has at most one <strong>donor</strong> profile and many <strong>blood_requests</strong>, <strong>donations</strong>, and <strong>notifications</strong>. A <strong>facility</strong> has up to 8 <strong>blood_stock</strong> rows (one per blood group). Requests and donations can point to a facility.</p>
+<h3 id="17-security--role-based-access">1.7 Security &amp; role-based access</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Capability</th>
+<th style="text-align:center">Recipient</th>
+<th style="text-align:center">Donor</th>
+<th style="text-align:center">Admin</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Register yourself</td>
+<td style="text-align:center">✓</td>
+<td style="text-align:center">✓ (pending approval)</td>
+<td style="text-align:center">✗ (promoted by an admin)</td>
+</tr>
+<tr>
+<td>Edit own profile, view map / facilities / stock, use screener, notifications</td>
+<td style="text-align:center">✓</td>
+<td style="text-align:center">✓</td>
+<td style="text-align:center">✓</td>
+</tr>
+<tr>
+<td>Create blood requests, view matched donors for own requests</td>
+<td style="text-align:center">✓</td>
+<td style="text-align:center">✗</td>
+<td style="text-align:center">✓</td>
+</tr>
+<tr>
+<td>See open requests, respond, set availability, view eligibility</td>
+<td style="text-align:center">✗</td>
+<td style="text-align:center">✓</td>
+<td style="text-align:center">✗</td>
+</tr>
+<tr>
+<td>Approve donors &amp; requests, record donations, edit stock, view analytics / audit / SMS console, export CSV</td>
+<td style="text-align:center">✗</td>
+<td style="text-align:center">✗</td>
+<td style="text-align:center">✓</td>
+</tr>
+</tbody>
+</table></div>
+<p>Security measures:</p>
+<ul>
+<li><strong>Passwords.</strong> Salted <code>pbkdf2_sha256</code> hashes, with at least 8 characters required at registration.</li>
+<li><strong>Tokens.</strong> JWT with a configurable expiry (default 60 minutes). The <code>SECRET_KEY</code> comes from <code>.env</code>, and there is no hard-coded fallback key.</li>
+<li><strong>Who sees what.</strong> Donor phone numbers are visible only to admins. A recipient gets a donor's number when that donor taps &quot;I can donate&quot;.</li>
+<li><strong>Audit log.</strong> Every state change is logged automatically. Request bodies are never logged, so passwords never reach the audit table.</li>
+<li><strong>Secrets.</strong> The Gemini key is sent in a request header, never in the URL, so it can't leak through error messages. <code>.env</code> and database files are excluded by <code>.gitignore</code>.</li>
+<li><strong>Input validation.</strong> Blood groups, urgency levels, coordinates, units and phone formats are validated server-side.</li>
+</ul>
+<h3 id="18-testing--quality">1.8 Testing &amp; quality</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Command</th>
+<th>What it proves</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unit + API tests</td>
+<td><code>python -m pytest</code></td>
+<td>60 tests across all 12 features (auth/RBAC, cooldown, stock, workflow transitions, SMS fallback, matcher ranking, screener rules + LLM fallback, analytics, audit). A final test <strong>fails if any API route is untested</strong>.</td>
+</tr>
+<tr>
+<td>Browser end-to-end</td>
+<td><code>python scripts/e2e_browser.py http://127.0.0.1:PORT</code></td>
+<td>Drives Chrome through 25 flows for all roles and fails on <strong>any</strong> console error, page exception, failed request or HTTP error. It also checks 14 pages at phone width (390 px) for horizontal overflow.</td>
+</tr>
+<tr>
+<td>Live HTTP smoke test</td>
+<td><code>python scripts/smoke_test.py http://127.0.0.1:PORT</code></td>
+<td>65 checks against a running server.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="2-the-12-features-by-division">2. The 12 features, by division</h2>
+<p>Each feature lists <strong>what it does</strong>, <strong>how it works</strong>, the <strong>endpoints</strong> it uses, the <strong>database tables</strong> involved, and <strong>where it appears in the UI</strong>.</p>
+<h3 id="division-1--core-donor--blood-bank-management">Division 1 — Core donor &amp; blood bank management</h3>
+<h4 id="feature-1--user-registration--role-based-login">Feature 1 · User registration &amp; role-based login</h4>
+<ul>
+<li><strong>What it does.</strong> People register as a <strong>Donor</strong> or a <strong>Recipient</strong> and log in to a role-specific dashboard and navigation. Admins can't self-register; an existing admin promotes them.</li>
+<li><strong>How it works.</strong>
+<ul>
+<li>Registration validates the input: email format, password of at least 8 characters, and a blood group (required for donors).</li>
+<li>The password is hashed, and a JWT is returned immediately so the user is logged in.</li>
+<li>Recipients are active at once. Donors get a <code>donors</code> row with <code>is_approved = false</code>, and every admin receives a &quot;New donor registration&quot; notification.</li>
+<li>Login compares emails case-insensitively and rejects deactivated accounts with 403.</li>
+<li>Every protected endpoint checks the token and role through <code>require_roles(...)</code>.</li>
+</ul>
+</li>
+<li><strong>Endpoints:</strong> <code>POST /auth/register</code>, <code>POST /auth/login</code>, <code>GET /auth/me</code>, <code>PUT /auth/me</code>. Admin side: <code>GET /admin/users/</code>, <code>POST /admin/users/{id}/activate|deactivate|assign-admin|approve-donor</code>, <code>PUT /admin/users/{id}/role</code>.</li>
+<li><strong>Tables:</strong> <code>users</code>, <code>donors</code>, <code>notifications</code>, <code>audit_logs</code> (both login and registration are audited).</li>
+<li><strong>UI:</strong> the Log in page (with one-click demo-account buttons), the Register page (role cards, Dhaka area picker or GPS), and Administration → Users.</li>
+</ul>
+<h4 id="feature-2--donor-profile--90-day-cooldown-eligibility-tracker">Feature 2 · Donor profile &amp; 90-day cooldown eligibility tracker</h4>
+<ul>
+<li><strong>What it does.</strong> A donor sees whether they can donate today. A ring counts down the 90 days after their last donation, alongside their next eligible date, total donations and approval status. Donors can pause themselves (unavailable), but they <strong>can't mark themselves available during the cooldown</strong>.</li>
+<li><strong>How it works.</strong>
+<ul>
+<li><code>services/blood.py::eligibility()</code> calculates <code>next_eligible = last_donation + 90 days</code>, plus days remaining and progress (0 to 1). The cooldown length is configurable with <code>DONATION_COOLDOWN_DAYS</code>.</li>
+<li>When an admin records a donation, the donor's <code>last_donation_date</code> and <code>total_donations</code> are updated and their status becomes <code>donated_recently</code>.</li>
+<li>When the cooldown ends, the status flips back to <code>available</code> automatically the next time the profile or search reads it.</li>
+<li>Donors in cooldown are excluded from the map, the matcher and alerts.</li>
+</ul>
+</li>
+<li><strong>Endpoints:</strong> <code>GET /donors/me</code>, <code>GET /donors/me/eligibility</code>, <code>PUT /donors/me/availability</code> (409 during cooldown), <code>GET /donors/me/donations</code>, <code>POST /admin/donations</code>, <code>GET /admin/donations</code>.</li>
+<li><strong>Tables:</strong> <code>donors</code>, <code>donations</code>, <code>users</code>, <code>notifications</code> (a thank-you message with the next eligible date).</li>
+<li><strong>UI:</strong> My profile (eligibility ring, availability, donation history), the Donor dashboard, and Administration → Donors &amp; donations.</li>
+</ul>
+<h4 id="feature-3--blood-inventory--stock-level-monitor">Feature 3 · Blood inventory &amp; stock level monitor</h4>
+<ul>
+<li><strong>What it does.</strong> Shows units of each blood group across all 16 hospitals and blood banks, city-wide totals with <strong>critical / low / adequate</strong> levels, and open demand per group. Admins update stock from the grid, and a facility dropping below its threshold alerts every admin.</li>
+<li><strong>How it works.</strong>
+<ul>
+<li>City-wide levels: critical below 10 units, low below 25 (both configurable).</li>
+<li>Each grid cell is a <code>blood_stock</code> row. An admin can <strong>set</strong> an exact number or <strong>add/remove</strong> units with a reason; going negative is refused (409).</li>
+<li>When a facility's stock crosses below <code>FACILITY_LOW_UNITS</code> (default 3), admins get a <code>stock</code> notification.</li>
+<li>Recording a donation at a blood bank adds one unit automatically.</li>
+</ul>
+</li>
+<li><strong>Endpoints:</strong> <code>GET /inventory/summary</code>, <code>GET /inventory</code>, <code>PUT /admin/inventory/{facility_id}</code>.</li>
+<li><strong>Tables:</strong> <code>blood_stock</code>, <code>facilities</code>, <code>blood_requests</code> (for open demand), <code>notifications</code>, <code>analytics_events</code> (<code>stock_adjusted</code>, with before/after values).</li>
+<li><strong>UI:</strong> Geo &amp; alerts → Blood inventory. Admins click any cell to edit it.</li>
+</ul>
+<h4 id="feature-4--emergency-blood-request-submission--status-workflow">Feature 4 · Emergency blood request submission &amp; status workflow</h4>
+<ul>
+<li>
+<p><strong>What it does.</strong> Recipients request a blood group, a number of units, an urgency level and a hospital, then follow the request through a timeline. Admins move requests through a strict workflow, and donors can respond.</p>
+</li>
+<li>
+<p><strong>How it works.</strong> <code>services/workflow.py</code> enforces these transitions:</p>
+<pre><code>pending  → approved | rejected | cancelled
+approved → fulfilled | cancelled | rejected
+rejected → approved | pending          (re-review)
+fulfilled, cancelled                    (final)
+</code></pre>
+<ul>
+<li>Any other change is refused with 409.</li>
+<li><strong>High</strong> and <strong>critical</strong> requests alert matched donors immediately. <strong>Low</strong> and <strong>medium</strong> requests alert them once an admin approves.</li>
+<li>The requester is notified of every status change, by SMS for approved and fulfilled.</li>
+<li>Donors see compatible open requests near them, most urgent first, and can respond with <strong>&quot;I can donate&quot;</strong>. This sends the requester the donor's name and phone number by in-app notification and SMS.</li>
+</ul>
+</li>
+<li>
+<p><strong>Endpoints:</strong></p>
+<ul>
+<li>Recipient: <code>POST /requests/</code>, <code>GET /requests/mine</code>, <code>GET /requests/{id}</code>, <code>POST /requests/{id}/cancel</code>.</li>
+<li>Donor: <code>GET /requests/open</code>, <code>POST /requests/{id}/respond</code>.</li>
+<li>Admin: <code>GET /admin/blood-requests</code>, <code>GET /admin/blood-requests/{id}</code>, <code>POST …/{id}/approve|reject</code>, <code>PUT …/{id}/status</code>.</li>
+</ul>
+</li>
+<li>
+<p><strong>Tables:</strong> <code>blood_requests</code>, <code>facilities</code>, <code>notifications</code>, <code>donations</code>, <code>analytics_events</code>, <code>audit_logs</code>.</p>
+</li>
+<li>
+<p><strong>UI:</strong> My blood requests (form + timeline), Open requests (donor), Administration → Manage requests.</p>
+</li>
+</ul>
+<h3 id="division-2--real-time-geo-location--instant-alerts">Division 2 — Real-time geo-location &amp; instant alerts</h3>
+<h4 id="feature-5--interactive-live-donor-map">Feature 5 · Interactive live donor map</h4>
+<ul>
+<li>
+<p><strong>What it does.</strong> A Leaflet map on OpenStreetMap tiles (no API key) shows available, eligible donors as dots colour-coded by blood group. Users can:</p>
+<ul>
+<li>filter by blood group, either by <strong>exact group</strong> or by <strong>&quot;can donate to this group&quot;</strong> (compatibility);</li>
+<li>set a radius from 1 to 30 km, shown as a circle;</li>
+<li>centre on GPS, or click anywhere to move the search centre;</li>
+<li>toggle hospital and blood bank layers.</li>
+</ul>
+<p>A side list shows the nearest donors, and the map refreshes every 20 seconds.</p>
+</li>
+<li>
+<p><strong>How it works.</strong></p>
+<ul>
+<li><code>GET /donors/search</code> filters to approved, active donors who are not unavailable and have passed their cooldown.</li>
+<li>It computes great-circle distance (haversine) from the centre, drops donors outside the radius, and sorts nearest first.</li>
+<li><code>compatible_with=A+</code> expands to the donor groups that can give to A+ (A+, A−, O+, O−).</li>
+</ul>
+</li>
+<li>
+<p><strong>Endpoints:</strong> <code>GET /donors/search?blood_group|compatible_with&amp;lat&amp;lon&amp;radius_km</code>, <code>GET /facilities</code>.</p>
+</li>
+<li>
+<p><strong>Tables:</strong> <code>donors</code>, <code>users</code> (coordinates), <code>facilities</code>.</p>
+</li>
+<li>
+<p><strong>UI:</strong> Geo &amp; alerts → Live donor map.</p>
+</li>
+</ul>
+<h4 id="feature-6--hospital--blood-bank-geo-locator">Feature 6 · Hospital &amp; blood bank geo-locator</h4>
+<ul>
+<li><strong>What it does.</strong> Finds the nearest of 16 real Dhaka facilities (10 hospitals and 6 blood banks). Results can be filtered by type, name, distance and <strong>&quot;has blood group X in stock&quot;</strong>. Each result shows a stock grid, phone number, 24-hour status and an OpenStreetMap directions link.</li>
+<li><strong>How it works.</strong> <code>GET /facilities</code> computes the distance to each facility, applies the type, name and stock filters (with <code>min_units</code>), and sorts nearest first.</li>
+<li><strong>Endpoints:</strong> <code>GET /facilities</code>, <code>GET /facilities/{id}</code>, <code>POST /admin/facilities</code>.</li>
+<li><strong>Tables:</strong> <code>facilities</code>, <code>blood_stock</code>.</li>
+<li><strong>UI:</strong> Geo &amp; alerts → Hospitals &amp; blood banks. Requests can also pick a facility directly, which sets the request's location.</li>
+</ul>
+<h4 id="feature-7--automated-sms-alert-dispatch-textbelt--demo-console">Feature 7 · Automated SMS alert dispatch (Textbelt + demo console)</h4>
+<ul>
+<li>
+<p><strong>What it does.</strong> Sends SMS automatically when:</p>
+<ul>
+<li>an emergency request is created (to matched donors);</li>
+<li>a request is approved or fulfilled (to the requester);</li>
+<li>a donor responds (to the requester);</li>
+<li>a donor is approved (to the donor);</li>
+<li>a donation is recorded (a thank-you to the donor).</li>
+</ul>
+<p>Admins can see every message in the <strong>SMS console</strong> and send test messages.</p>
+</li>
+<li>
+<p><strong>How it works.</strong> <code>services/notifications.py::send_sms()</code>:</p>
+<ol>
+<li>Normalises Bangladeshi numbers to <code>+8801XXXXXXXXX</code>.</li>
+<li>If <code>TEXTBELT_API_KEY</code> is set (or <code>SMS_MODE=textbelt</code>), it posts to <code>https://textbelt.com/text</code>.</li>
+<li>Without a key, or <strong>whenever Textbelt fails</strong> (no credit, network error, rejected number), the message is recorded with provider <code>demo</code> and status <code>demo</code> or <code>demo_fallback</code> (plus the Textbelt error). Test alerts are therefore unlimited and free.</li>
+<li>Every SMS is stored as a <code>notifications</code> row with <code>channel = 'sms'</code>.</li>
+<li>Alerts are sent in parallel and all finish before the HTTP response, so none are lost on serverless hosting.</li>
+</ol>
+</li>
+<li>
+<p><strong>Endpoints:</strong> triggered by the request, approval, response and donation endpoints. Console: <code>GET /admin/sms/status</code>, <code>GET /admin/sms-log</code>, <code>POST /admin/sms/test</code>.</p>
+</li>
+<li>
+<p><strong>Tables:</strong> <code>notifications</code> (<code>channel='sms'</code>, <code>provider</code>, <code>status</code>, <code>meta.phone</code>).</p>
+</li>
+<li>
+<p><strong>UI:</strong> Administration → SMS console (mode banner, test form, log that refreshes every 10 s).</p>
+</li>
+</ul>
+<h4 id="feature-8--live-in-app-notification-feed">Feature 8 · Live in-app notification feed</h4>
+<ul>
+<li><strong>What it does.</strong> A bell in the top bar shows an unread count and a dropdown of recent notifications. New alerts pop up as toasts within about 10 seconds. A full feed page supports All / Unread filters and mark-as-read.</li>
+<li><strong>How it works.</strong>
+<ul>
+<li>The frontend polls <code>GET /notifications?limit=8</code> every 10 seconds, pausing while the tab is hidden.</li>
+<li>Any notification newer than the last one seen raises a toast and refreshes open pages (for example, My requests).</li>
+<li>Notification kinds: request, match, status, stock, donation, donor and system.</li>
+</ul>
+</li>
+<li><strong>Endpoints:</strong> <code>GET /notifications?since_id&amp;unread_only&amp;limit</code>, <code>POST /notifications/{id}/read</code>, <code>POST /notifications/read-all</code>.</li>
+<li><strong>Tables:</strong> <code>notifications</code> (<code>channel='in_app'</code>).</li>
+<li><strong>UI:</strong> the bell (every page) and Overview → Notifications.</li>
+</ul>
+<h3 id="division-3--ai-intelligence--admin-analytics">Division 3 — AI intelligence &amp; admin analytics</h3>
+<h4 id="feature-9--ai-tool-1--smart-donor-recipient-matcher">Feature 9 · AI Tool #1 — Smart donor-recipient matcher</h4>
+<ul>
+<li>
+<p><strong>What it does.</strong> Ranks donors for a request with a 0–100 score, a per-factor breakdown and plain-language reasons, for example &quot;Exact blood group match · 2.9 km from Dhaka Medical College Hospital · 4 previous donations&quot;. Admins pick donors and alert them in one click.</p>
+</li>
+<li>
+<p><strong>How it works.</strong> <code>services/matcher.py</code> is a transparent weighted scoring model:</p>
+<ol>
+<li>
+<p><strong>Candidates:</strong> approved, active, not unavailable, past the 90-day cooldown, and with a red-cell-compatible blood group.</p>
+</li>
+<li>
+<p><strong>Factors (each 0–1):</strong></p>
+<ul>
+<li>compatibility: exact match 1.0, compatible 0.75, O− for a non-O− patient 0.6 (to preserve scarce universal-donor supply);</li>
+<li>distance: <code>e^(−km / decay)</code>;</li>
+<li>reliability: number of past donations on a log scale;</li>
+<li>readiness: rest time since the cooldown ended.</li>
+</ul>
+</li>
+<li>
+<p><strong>Urgency changes the weights and radius:</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Urgency</th>
+<th>Distance weight</th>
+<th>Decay</th>
+<th>Radius</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>critical</td>
+<td>50 %</td>
+<td>4 km</td>
+<td>25 km</td>
+</tr>
+<tr>
+<td>high</td>
+<td>40 %</td>
+<td>6 km</td>
+<td>30 km</td>
+</tr>
+<tr>
+<td>medium</td>
+<td>30 %</td>
+<td>9 km</td>
+<td>40 km</td>
+</tr>
+<tr>
+<td>low</td>
+<td>25 %</td>
+<td>12 km</td>
+<td>50 km</td>
+</tr>
+</tbody>
+</table></div>
+</li>
+<li>
+<p>The response reports how many candidates were excluded (cooldown, out of range).</p>
+</li>
+</ol>
+<p>Recipients see their own matches but not donors' phone numbers.</p>
+</li>
+<li>
+<p><strong>Endpoints:</strong> <code>GET /matcher/requests/{id}</code>, <code>POST /matcher/requests/{id}/notify</code>.</p>
+</li>
+<li>
+<p><strong>Tables:</strong> <code>blood_requests</code>, <code>donors</code>, <code>users</code>, <code>notifications</code>.</p>
+</li>
+<li>
+<p><strong>UI:</strong> the <strong>Match</strong> button in Manage requests, or <strong>Matched donors</strong> in My blood requests. The page shows the request card, factor weights, a map of ranked donors, the ranked list with score bars, and &quot;Alert selected donors&quot;.</p>
+</li>
+</ul>
+<h4 id="feature-10--ai-tool-2--donor-eligibility--health-screener">Feature 10 · AI Tool #2 — Donor eligibility &amp; health screener</h4>
+<ul>
+<li><strong>What it does.</strong> A screening form (age, weight, sex, hemoglobin, last donation, recent illness, medication, tattoos, surgery, pregnancy, malaria/dengue, alcohol, sleep, and permanent conditions) returns a verdict: <strong>eligible</strong>, <strong>temporarily deferred</strong> (with the date you can donate) or <strong>not eligible</strong>, with a pass/defer/fail line per rule. A chat assistant answers free-text questions, in Bangla too when an LLM key is set, and can explain the result.</li>
+<li><strong>How it works.</strong>
+<ul>
+<li><strong>The verdict always comes from the deterministic rule engine</strong> (<code>services/screener.py::assess()</code>), so it is reproducible and auditable:
+<ul>
+<li>limits: age 18–60, weight at least 50 kg, hemoglobin at least 12.5 g/dL (women) or 13 g/dL (men), 90 days since the last donation;</li>
+<li>temporary deferrals: fever 14 days, antibiotics 7 days, tattoo/surgery/dengue 6 months;</li>
+<li>permanent deferrals: HIV/hepatitis, cancer, heart disease, bleeding disorders, insulin-treated diabetes, epilepsy.</li>
+</ul>
+</li>
+<li>For logged-in donors, the last donation date is filled in from their record.</li>
+<li><strong>Chat</strong> uses Gemini (<code>GEMINI_API_KEY</code>) or Groq (<code>GROQ_API_KEY</code>) when configured. The rule-engine result is passed to the model as authoritative context, and the system prompt forbids contradicting it or diagnosing.</li>
+<li>With no key, or on any API error, a built-in assistant answers instead. It matches keywords against a curated FAQ and extracts age and weight from the message to run the rules. The page shows which assistant answered.</li>
+</ul>
+</li>
+<li><strong>Endpoints:</strong> <code>GET /screener/status</code>, <code>POST /screener/assess</code>, <code>POST /screener/chat</code>.</li>
+<li><strong>Tables:</strong> <code>donors</code> (last donation), <code>analytics_events</code> (<code>screening_completed</code>, verdict only; no health answers are stored).</li>
+<li><strong>UI:</strong> AI tools → Eligibility screener.</li>
+</ul>
+<h4 id="feature-11--admin-analytics-dashboard">Feature 11 · Admin analytics dashboard</h4>
+<ul>
+<li>
+<p><strong>What it does.</strong> Shows KPI cards (fulfillment rate with average hours to fulfil, open requests, eligible donors now, donors in cooldown, stock units) and four charts:</p>
+<ul>
+<li><strong>blood supply vs. demand</strong> by group;</li>
+<li><strong>monthly activity</strong> (requests, fulfilled, donations);</li>
+<li><strong>requests by outcome</strong>;</li>
+<li><strong>donations by blood group</strong>.</li>
+</ul>
+<p>Every chart has a &quot;View as table&quot; option. There is a range selector (3, 6 or 12 months) and an SMS delivery summary.</p>
+</li>
+<li>
+<p><strong>How it works.</strong> <code>GET /admin/analytics/overview</code> aggregates in one call:</p>
+<ul>
+<li>supply = units in stock + eligible available donors;</li>
+<li>demand = units in pending and approved requests;</li>
+<li>fulfillment rate = fulfilled ÷ (all requests − cancelled);</li>
+<li>monthly buckets come from <code>created_at</code>, <code>fulfilled_at</code> and <code>donation_date</code>.</li>
+</ul>
+<p>The chart colours are a palette validated for colour-vision deficiency.</p>
+</li>
+<li>
+<p><strong>Endpoints:</strong> <code>GET /admin/analytics/overview?months=</code>, plus <code>GET /admin/system-activity</code> and <code>GET /admin/donors/availability</code>.</p>
+</li>
+<li>
+<p><strong>Tables:</strong> <code>blood_requests</code>, <code>donors</code>, <code>donations</code>, <code>blood_stock</code>, <code>notifications</code>.</p>
+</li>
+<li>
+<p><strong>UI:</strong> Administration → Analytics, and the Admin dashboard.</p>
+</li>
+</ul>
+<h4 id="feature-12--automated-audit-logs--csv-report-export">Feature 12 · Automated audit logs &amp; CSV report export</h4>
+<ul>
+<li><strong>What it does.</strong> Records every state-changing action (who, what, when, from which IP, and the outcome), including failed attempts such as a wrong password (401) or an invalid status change (409). Admins filter the log by action, method and date, export the filtered log to CSV, and download four reports: donors (with eligibility), requests, inventory and donations.</li>
+<li><strong>How it works.</strong>
+<ul>
+<li><code>services/audit.py::AuditMiddleware</code> wraps every request.</li>
+<li>After the response, for <code>POST/PUT/PATCH/DELETE</code> and any export, it writes an <code>audit_logs</code> row. That row holds the route name as the action, the route template, path parameters, query string, status code, client IP and the acting user (from the JWT, or set explicitly on login and registration).</li>
+<li>Request bodies are never stored, so passwords never reach the log.</li>
+<li>Because it runs automatically, new endpoints are audited without any extra code.</li>
+</ul>
+</li>
+<li><strong>Endpoints:</strong> <code>GET /admin/audit-logs?action&amp;method&amp;date_from&amp;date_to&amp;limit&amp;offset</code>, <code>GET /admin/audit-logs/export</code>, <code>GET /admin/reports/{donors|requests|inventory|donations}.csv</code>.</li>
+<li><strong>Tables:</strong> <code>audit_logs</code> (plus the tables being exported).</li>
+<li><strong>UI:</strong> Administration → Audit logs &amp; reports. Analytics also has quick export buttons.</li>
+</ul>
+<hr />
+<h2 id="3-live-demo-walkthrough-script-under-5-minutes">3. Live demo walkthrough script (under 5 minutes)</h2>
+<h3 id="31-preparation-do-this-before-the-audience-arrives-about-2-minutes">3.1 Preparation (do this before the audience arrives, about 2 minutes)</h3>
+<p>Use a fresh demo database so IDs and names match this script exactly. In <strong>PowerShell</strong>, from the project folder:</p>
+<pre><code class="language-powershell">.venv\Scripts\activate
+$env:DATABASE_URL = &quot;sqlite:///./demo.db&quot;
+python seed.py --reset
+python run.py
+</code></pre>
+<p>(Git Bash / macOS / Linux: <code>DATABASE_URL=sqlite:///./demo.db python seed.py --reset &amp;&amp; DATABASE_URL=sqlite:///./demo.db python run.py</code>.)</p>
+<p>The seed prints:</p>
+<pre><code>Seed complete:
+  donors:      41 (36 approved, 5 pending)
+  recipients:  8
+  requests:    18
+  donations:   123
+  facilities:  16 (hospitals + blood banks with stock)
+</code></pre>
+<p>Open <strong>two browser windows</strong> side by side. They need separate logins, so make one a normal window and the other a private/incognito window:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Window</th>
+<th>URL</th>
+<th>Log in as (click the demo button)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A</strong> (normal)</td>
+<td><code>http://127.0.0.1:&lt;PORT&gt;/app/</code></td>
+<td>starts at the login page</td>
+</tr>
+<tr>
+<td><strong>B</strong> (incognito)</td>
+<td>same URL</td>
+<td><strong>Donor</strong>, then leave it on the Dashboard</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>&lt;PORT&gt;</code> is the <code>PORT</code> value in your <code>.env</code> (for example 1273). Allow location access if the browser asks.</p>
+<p><strong>Test credentials</strong> (also available as one-click buttons on the login page):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Email</th>
+<th>Password</th>
+<th>Person in the seed data</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Admin</td>
+<td><code>admin@blooddonation.com</code></td>
+<td><code>Admin@12345</code></td>
+<td>System Admin</td>
+</tr>
+<tr>
+<td>Donor</td>
+<td><code>donor@example.com</code></td>
+<td><code>Password@123</code></td>
+<td>Tanvir Ahmed · <strong>O+</strong> · Dhanmondi · 4 previous donations · last donated 196 days before seeding · eligible</td>
+</tr>
+<tr>
+<td>Recipient</td>
+<td><code>recipient@example.com</code></td>
+<td><code>Password@123</code></td>
+<td>Nadia Islam · Dhanmondi</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>Seeded dates are relative to the day you run <code>seed.py</code>, so <strong>seed on the demo day</strong>. Example dates below assume seeding and demo on <strong>20 Nov 2026</strong>. Match scores can differ by about ±1 point on a different day because &quot;readiness&quot; depends on the date.</p>
+</blockquote>
+<h3 id="32-timeline-at-a-glance">3.2 Timeline at a glance</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Time</th>
+<th>Window</th>
+<th>Feature(s) shown</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0:00</td>
+<td>A</td>
+<td>1 — Register a donor (pending approval)</td>
+</tr>
+<tr>
+<td>0:25</td>
+<td>A</td>
+<td>4, 7 — Recipient submits a critical request; alerts dispatched</td>
+</tr>
+<tr>
+<td>0:55</td>
+<td>A</td>
+<td>9 — Smart matcher ranks donors</td>
+</tr>
+<tr>
+<td>1:20</td>
+<td>B</td>
+<td>8, 4 — Donor gets the live alert; responds &quot;I can donate&quot;</td>
+</tr>
+<tr>
+<td>1:45</td>
+<td>B</td>
+<td>2, 10 — Donor eligibility ring; AI screener form + chat</td>
+</tr>
+<tr>
+<td>2:30</td>
+<td>A</td>
+<td>7 — Admin: SMS console shows every dispatched SMS</td>
+</tr>
+<tr>
+<td>2:45</td>
+<td>A</td>
+<td>4, 2 — Approve → record donation → fulfil; donor enters 90-day cooldown</td>
+</tr>
+<tr>
+<td>3:15</td>
+<td>A</td>
+<td>1 — Approve the new donor</td>
+</tr>
+<tr>
+<td>3:25</td>
+<td>A</td>
+<td>3 — Edit stock; low-stock alert</td>
+</tr>
+<tr>
+<td>3:45</td>
+<td>A</td>
+<td>5, 6 — Live donor map; blood bank locator</td>
+</tr>
+<tr>
+<td>4:15</td>
+<td>A</td>
+<td>11, 12 — Analytics; audit log + CSV export</td>
+</tr>
+<tr>
+<td>4:50</td>
+<td>—</td>
+<td>Wrap up</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="33-step-by-step-script">3.3 Step-by-step script</h3>
+<p><strong>Step 1 · Registration &amp; role-based login (Feature 1) · Window A · 0:00</strong></p>
+<ol>
+<li>Click <strong>Create an account</strong>.</li>
+<li>Choose <strong>Donate blood</strong>, then enter:
+<ul>
+<li><strong>Full name:</strong> <code>Demo Donor</code></li>
+<li><strong>Email:</strong> <code>demo.donor@example.com</code></li>
+<li><strong>Mobile:</strong> <code>01911000000</code></li>
+<li><strong>Password:</strong> <code>Demo@12345</code></li>
+<li><strong>Blood group:</strong> <code>AB-</code></li>
+<li><strong>Location:</strong> <code>Gulshan</code></li>
+</ul>
+</li>
+<li>Click <strong>Create account</strong>.</li>
+</ol>
+<p><strong>Expected:</strong></p>
+<ul>
+<li>A toast: <em>&quot;Account created! An admin will approve your donor profile shortly.&quot;</em></li>
+<li>The donor dashboard with an amber banner: <em>&quot;Your donor profile is awaiting admin approval.&quot;</em></li>
+<li>The sidebar shows only donor pages; there is no Administration section.</li>
+</ul>
+<blockquote>
+<p>Say: &quot;Roles are enforced on the server, not just hidden in the UI. This donor can't reach any admin endpoint.&quot;</p>
+</blockquote>
+<p>Click <strong>Log out</strong>.</p>
+<p><strong>Step 2 · Emergency request + automatic SMS dispatch (Features 4 &amp; 7) · Window A · 0:25</strong></p>
+<ol>
+<li>Click the <strong>Recipient</strong> demo button (Nadia Islam).</li>
+<li>Open <strong>My blood requests</strong> and fill in the form:
+<ul>
+<li><strong>Blood group needed:</strong> <code>O+</code></li>
+<li><strong>Units:</strong> <code>2</code></li>
+<li><strong>Urgency:</strong> <code>Critical</code></li>
+<li><strong>Hospital:</strong> <code>Dhaka Medical College Hospital</code></li>
+<li><strong>Patient notes:</strong> <code>Emergency surgery</code></li>
+</ul>
+</li>
+<li>Click <strong>Submit request</strong>.</li>
+</ol>
+<p><strong>Expected:</strong></p>
+<ul>
+<li>A toast: <em>&quot;Request #19 submitted - nearby compatible donors are being alerted now.&quot;</em></li>
+<li>Request <strong>#19</strong> appears on the right with the timeline <strong>pending</strong> and <em>&quot;donors alerted just now&quot;</em> (refresh if it still says pending).</li>
+</ul>
+<blockquote>
+<p>Say: &quot;Critical and high requests alert donors immediately, before the confirmation appears. Low and medium ones wait for admin approval.&quot;</p>
+</blockquote>
+<p><strong>Step 3 · AI Tool #1, Smart matcher (Feature 9) · Window A · 0:55</strong></p>
+<p>Click <strong>Matched donors</strong> on request #19.</p>
+<p><strong>Expected:</strong></p>
+<ul>
+<li>The header reads <em>Smart matcher · Request #19</em>.</li>
+<li>Compatible groups: <code>O+, O-</code>; search radius: <code>25 km</code>.</li>
+<li>The weights for critical urgency show <strong>Distance 50 %</strong> as the largest bar.</li>
+<li><strong>6 ranked donors</strong>. The top three:</li>
+</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rank</th>
+<th>Donor</th>
+<th>Group</th>
+<th>Distance</th>
+<th>Score (≈)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>#1</td>
+<td><strong>Tanvir Ahmed</strong></td>
+<td>O+</td>
+<td>2.9 km</td>
+<td>67</td>
+</tr>
+<tr>
+<td>#2</td>
+<td>Ayesha Talukder</td>
+<td>O+</td>
+<td>2.7 km</td>
+<td>66</td>
+</tr>
+<tr>
+<td>#3</td>
+<td>Nabila Bhuiyan</td>
+<td>O+</td>
+<td>5.1 km</td>
+<td>57</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Shirin Bhuiyan (O−) is ranked lower with the reason <em>&quot;Universal donor (O-) - ranked lower to preserve scarce O- supply&quot;</em>.</li>
+<li>The map shows the hospital, a 25 km circle and the ranked donors.</li>
+</ul>
+<blockquote>
+<p>Say: &quot;It isn't a black box. Every score has a factor breakdown and reasons. Tanvir beats a slightly closer donor because of his stronger donation record, and donors in cooldown are excluded automatically: 8 here.&quot;</p>
+</blockquote>
+<p><strong>Step 4 · Live alert + donor responds (Features 8 &amp; 4) · Window B · 1:20</strong></p>
+<p>Switch to Window B (Tanvir).</p>
+<p><strong>Expected, within about 10 s:</strong></p>
+<ul>
+<li>The bell badge increases.</li>
+<li>A toast pops up: <em>&quot;CRITICAL: O+ blood needed — 2 unit(s) needed at Dhaka Medical College Hospital (2.9 km away). Open LifeLink to respond.&quot;</em></li>
+</ul>
+<p>Then:</p>
+<ol>
+<li>Click the bell to show the dropdown, then open <strong>Open requests</strong> in the sidebar. Request <strong>#19</strong> (O+, critical, 2.9 km) is listed among the compatible requests, critical ones first.</li>
+<li>Click <strong>I can donate</strong>.</li>
+</ol>
+<p><strong>Expected:</strong></p>
+<ul>
+<li>A toast: <em>&quot;Thank you! The requester has been notified with your contact number.&quot;</em></li>
+<li>In Window A, within about 10 s, a toast: <em>&quot;A donor responded to request #19 — Tanvir Ahmed (O+) can donate at Dhaka Medical College Hospital. Call +8801…&quot;</em></li>
+</ul>
+<p><strong>Step 5 · Eligibility tracker + AI Tool #2 (Features 2 &amp; 10) · Window B · 1:45</strong></p>
+<ol>
+<li>Open <strong>My profile</strong>.
+<ul>
+<li><strong>Expected:</strong> the ring says <strong>Ready</strong> (to donate), status <strong>eligible</strong>, last donation <strong>196 days before seeding</strong> (8 May 2026 in the example), total donations <strong>4</strong>, approval <strong>approved</strong>.</li>
+</ul>
+</li>
+<li>Open <strong>Eligibility screener</strong> and fill in the form:
+<ul>
+<li><strong>Age:</strong> <code>26</code></li>
+<li><strong>Weight:</strong> <code>68</code></li>
+<li><strong>Sex:</strong> <code>Male</code></li>
+<li>Tick <strong>&quot;Tattoo or piercing in the last 6 months&quot;</strong></li>
+</ul>
+</li>
+<li>Click <strong>Check my eligibility</strong>.
+<ul>
+<li><strong>Expected:</strong> <strong>temporarily deferred</strong>, <em>&quot;Eligible from 19 May 2027&quot;</em> (demo day + 180 days), with these checks:
+<ul>
+<li>pass: <em>Age 26 is within 18-60.</em></li>
+<li>pass: <em>Weight 68 kg meets the 50 kg minimum.</em></li>
+<li>defer: <em>Tattoo/piercing in the last 6 months - wait 6 months (infection window).</em></li>
+</ul>
+</li>
+</ul>
+</li>
+<li>In the chat box, type <code>How long after dengue can I donate?</code> and click <strong>Send</strong>.
+<ul>
+<li><strong>Expected:</strong> the reply includes <em>&quot;After dengue or malaria, wait 6 months after full recovery.&quot;</em> It is labelled <strong>Built-in rules engine</strong>, or <strong>Google Gemini</strong> / <strong>Groq (Llama)</strong> if a key is configured.</li>
+</ul>
+</li>
+</ol>
+<blockquote>
+<p>Say: &quot;The verdict always comes from fixed medical rules, so it's reproducible. The LLM only explains it, and it falls back to the built-in assistant if there's no key or the API fails.&quot;</p>
+</blockquote>
+<p><strong>Step 6 · SMS console (Feature 7) · Window A · 2:30</strong></p>
+<ol>
+<li>Log out, then click the <strong>Admin</strong> demo button.</li>
+<li>Open <strong>SMS console</strong>.</li>
+</ol>
+<p><strong>Expected:</strong></p>
+<ul>
+<li>A blue banner: <strong>Mode: Demo console</strong>.</li>
+<li>The log lists the messages just sent: <em>&quot;CRITICAL: O+ blood needed&quot;</em> to the matched donors, and <em>&quot;A donor responded to request #19&quot;</em> to Nadia. Each has provider <strong>demo</strong> and status <strong>demo</strong>, with a <code>+8801…</code> number.</li>
+</ul>
+<p>Click <strong>Send test SMS</strong>. <strong>Expected:</strong> a toast <em>&quot;Logged to the demo console (no credits used).&quot;</em> and a new row at the top.</p>
+<blockquote>
+<p>Say: &quot;With a Textbelt key these go out as real SMS. If Textbelt fails or runs out of credit, the message still lands here as <code>demo_fallback</code>, so alerts are never lost.&quot;</p>
+</blockquote>
+<p><strong>Step 7 · Request workflow + cooldown (Features 4 &amp; 2) · Window A · 2:45</strong></p>
+<ol>
+<li>Open <strong>Manage requests</strong>. Filter <strong>pending</strong> shows #19. Click <strong>Approve</strong>.
+<ul>
+<li><strong>Expected:</strong> a toast <em>&quot;Request #19 → approved&quot;</em>.</li>
+</ul>
+</li>
+<li>Click the <strong>approved</strong> filter. On #19, click <strong>Record donation</strong>, choose <strong>Tanvir Ahmed · O+</strong>, keep <strong>Units 1</strong>, and click <strong>Record donation</strong>.
+<ul>
+<li><strong>Expected:</strong> a toast <em>&quot;Donation recorded. Donor eligible again from 2027-02-18.&quot;</em> (demo day + 90 days).</li>
+</ul>
+</li>
+<li>Click <strong>Mark fulfilled</strong> on #19.
+<ul>
+<li><strong>Expected:</strong> the status becomes <strong>fulfilled</strong>. Nadia is notified, and the actions disappear because fulfilled is a final state.</li>
+</ul>
+</li>
+<li>In <strong>Window B</strong>, reload <strong>My profile</strong>.
+<ul>
+<li><strong>Expected:</strong> the ring shows <strong>90 days left</strong>, status <strong>in cooldown</strong>, next eligible <strong>18 Feb 2027</strong>, total donations <strong>5</strong>. <strong>Mark available</strong> is greyed out with <em>&quot;Locked until 18 Feb 2027 (cooldown)&quot;</em>.</li>
+</ul>
+</li>
+</ol>
+<p><strong>Step 8 · Approve the new donor (Feature 1) · Window A · 3:15</strong></p>
+<p>Open <strong>Donors &amp; donations</strong>. Under <strong>Pending approvals (6)</strong>, find <strong>Demo Donor · AB-</strong> and click <strong>Approve</strong>.</p>
+<p><strong>Expected:</strong> a toast <em>&quot;Donor approved and notified by SMS.&quot;</em> The donor moves to the approved list.</p>
+<p><strong>Step 9 · Inventory &amp; low-stock alert (Feature 3) · Window A · 3:25</strong></p>
+<ol>
+<li>Open <strong>Blood inventory</strong>. The 8 group cards show city-wide units and levels; <strong>AB-</strong> is marked <strong>low</strong>.</li>
+<li>In the <strong>Stock by facility</strong> table, find <strong>Quantum Blood Lab</strong> and click the <strong>O-</strong> cell (value <strong>3</strong>).</li>
+<li>Set <strong>Action</strong> to <code>Set exact</code>, <strong>Units</strong> to <code>1</code>, <strong>Reason</strong> to <code>Issued to DMCH</code>, and click <strong>Update stock</strong>.</li>
+</ol>
+<p><strong>Expected:</strong></p>
+<ul>
+<li>A toast: <em>&quot;O- at Quantum Blood Lab: 3 → 1 units&quot;</em>.</li>
+<li>The cell turns amber.</li>
+<li>Within about 10 s, the bell shows <strong>&quot;Low stock: O- at Quantum Blood Lab — Only 1 unit(s) left (threshold 3).&quot;</strong></li>
+</ul>
+<p><strong>Step 10 · Live donor map + facility locator (Features 5 &amp; 6) · Window A · 3:45</strong></p>
+<ol>
+<li>Open <strong>Live donor map</strong>.
+<ul>
+<li><strong>Expected:</strong> the map is centred on Dhaka with coloured donor dots, 🏥 hospitals and 🩸 blood banks, plus a &quot;Live · Updated hh:mm:ss&quot; indicator.</li>
+</ul>
+</li>
+<li>Click the <strong>O+</strong> chip and drag <strong>Radius</strong> to <strong>5 km</strong>.
+<ul>
+<li><strong>Expected:</strong> the circle shrinks, and the list shows the O+ donors within 5 km, nearest first.</li>
+</ul>
+</li>
+<li>Click a list entry to open that donor's popup (admins see the phone number). Optionally click elsewhere on the map to move the search centre.</li>
+<li>Open <strong>Hospitals &amp; blood banks</strong>. Set <strong>Has blood group</strong> to <code>O-</code> and <strong>Type</strong> to <code>Blood banks</code>.
+<ul>
+<li><strong>Expected:</strong> blood banks holding O−, nearest first, each with an 8-group stock grid and a <strong>Directions ↗</strong> link. Quantum Blood Lab now shows <strong>O- 1</strong>.</li>
+</ul>
+</li>
+</ol>
+<p><strong>Step 11 · Analytics + audit trail (Features 11 &amp; 12) · Window A · 4:15</strong></p>
+<ol>
+<li>Open <strong>Analytics</strong>.
+<ul>
+<li><strong>Expected KPIs:</strong> fulfillment rate <strong>56 %</strong> (10 of 18 non-cancelled requests), open requests <strong>7</strong>, eligible donors now <strong>≈ 22</strong>, stock <strong>764 units</strong>.</li>
+<li>The four charts render. Hover a bar to see the tooltip, and open <strong>View as table</strong> under one chart.</li>
+</ul>
+</li>
+<li>Open <strong>Audit logs &amp; reports</strong>.
+<ul>
+<li><strong>Expected:</strong> the newest rows include <em>adjust stock</em>, <em>approve donor registration</em>, <em>update blood request status</em>, <em>record donation</em>, <em>respond to request</em>, <em>create blood request</em>, <em>register</em> and <em>login</em>, each with the user's email, IP and status code.</li>
+</ul>
+</li>
+<li>Type <code>status</code> in <strong>Action contains</strong> and click <strong>Filter</strong>.</li>
+<li>Click <strong>Export</strong>. <strong>Expected:</strong> <code>audit_logs.csv</code> downloads.</li>
+<li>Click <strong>Download CSV</strong> on <strong>Donors</strong>. <strong>Expected:</strong> <code>donors.csv</code> downloads, including each donor's eligibility and next donation date.</li>
+</ol>
+<blockquote>
+<p>Closing line: &quot;Everything you just saw (every approval, donation, stock change and export) is in this audit log automatically, and each feature is covered by the automated test suite.&quot;</p>
+</blockquote>
+<h3 id="34-expected-output-cheat-sheet">3.4 Expected-output cheat sheet</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Expected value (fresh <code>seed.py --reset</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>New request ID</td>
+<td><strong>#19</strong></td>
+</tr>
+<tr>
+<td>Matcher top donor</td>
+<td><strong>Tanvir Ahmed</strong>, O+, 2.9 km, score ≈ 67 (6 ranked, 8 excluded by cooldown)</td>
+</tr>
+<tr>
+<td>Donor alert title</td>
+<td><code>CRITICAL: O+ blood needed</code></td>
+</tr>
+<tr>
+<td>Tanvir before donation</td>
+<td>Eligible (&quot;Ready&quot;), 4 donations, last donated 196 days before seeding</td>
+</tr>
+<tr>
+<td>Tanvir after donation</td>
+<td>90 days left, next eligible = demo day + 90, 5 donations</td>
+</tr>
+<tr>
+<td>Screener (26 y, 68 kg, tattoo)</td>
+<td>temporarily deferred, eligible from demo day + 180</td>
+</tr>
+<tr>
+<td>Quantum Blood Lab O−</td>
+<td>3 → 1, triggers &quot;Low stock&quot; admin alert</td>
+</tr>
+<tr>
+<td>Pending donors at start</td>
+<td>5 (Rakib Siddique, Rafiq Haque, Ehsan Sultana, Mithila Akter, Karim Siddique), +1 Demo Donor</td>
+</tr>
+<tr>
+<td>Analytics after demo</td>
+<td>Fulfillment 56 %, open requests 7, stock 764 units</td>
+</tr>
+<tr>
+<td>Invalid transition (try fulfilled → approved via <code>/docs</code>)</td>
+<td>409 <code>Cannot change request from 'fulfilled' to 'approved'</code></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="35-if-something-goes-wrong">3.5 If something goes wrong</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Map shows grey tiles</td>
+<td>No internet. Markers, filters and distances still work. Mention that tiles come from OpenStreetMap.</td>
+</tr>
+<tr>
+<td>Request ID isn't #19</td>
+<td>The database wasn't freshly seeded. Rerun <code>python seed.py --reset</code> with the same <code>DATABASE_URL</code>.</td>
+</tr>
+<tr>
+<td>Window B shows no alert</td>
+<td>Wait 10 s; the bell polls every 10 seconds. You can also open <strong>Notifications</strong>.</td>
+</tr>
+<tr>
+<td>&quot;You are in the 90-day cooldown&quot;</td>
+<td>You already recorded a donation for that donor in a previous run. Reseed.</td>
+</tr>
+<tr>
+<td>Both windows show the same user</td>
+<td>They share browser storage. Use an incognito/private window or a different browser for Window B.</td>
+</tr>
+<tr>
+<td>Login fails after reseeding</td>
+<td>Log out, or clear the site data; an old token belongs to the previous database.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="appendix-a--complete-api-reference">Appendix A — Complete API reference</h2>
+<p>Interactive documentation with request and response schemas is at <strong><code>/docs</code></strong> (Swagger UI) while the server is running. Unless marked <em>public</em>, every endpoint requires <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Method &amp; path</th>
+<th>Role</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Auth</td>
+<td><code>POST /auth/register</code></td>
+<td>public</td>
+<td>Register donor or recipient → JWT</td>
+</tr>
+<tr>
+<td></td>
+<td><code>POST /auth/login</code></td>
+<td>public</td>
+<td>Email + password → JWT</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /auth/me</code> · <code>PUT /auth/me</code></td>
+<td>any</td>
+<td>Read / update own profile</td>
+</tr>
+<tr>
+<td>Donors</td>
+<td><code>GET /donors/search</code></td>
+<td>any</td>
+<td>Live map search (group / compatibility / radius)</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /donors/me</code> · <code>GET /donors/me/eligibility</code></td>
+<td>donor</td>
+<td>Profile; 90-day tracker</td>
+</tr>
+<tr>
+<td></td>
+<td><code>PUT /donors/me/availability</code></td>
+<td>donor</td>
+<td>Available / unavailable (409 in cooldown)</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /donors/me/donations</code></td>
+<td>donor</td>
+<td>Donation history</td>
+</tr>
+<tr>
+<td>Requests</td>
+<td><code>POST /requests/</code></td>
+<td>recipient, admin</td>
+<td>Submit request</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /requests/mine</code> · <code>GET /requests/{id}</code></td>
+<td>owner, admin</td>
+<td>Track requests</td>
+</tr>
+<tr>
+<td></td>
+<td><code>POST /requests/{id}/cancel</code></td>
+<td>owner, admin</td>
+<td>Cancel</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /requests/open</code> · <code>POST /requests/{id}/respond</code></td>
+<td>donor</td>
+<td>Compatible open requests; volunteer</td>
+</tr>
+<tr>
+<td>Facilities &amp; stock</td>
+<td><code>GET /facilities</code> · <code>GET /facilities/{id}</code></td>
+<td>any</td>
+<td>Geo-locator with stock</td>
+</tr>
+<tr>
+<td></td>
+<td><code>POST /admin/facilities</code></td>
+<td>admin</td>
+<td>Add facility</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /inventory/summary</code> · <code>GET /inventory</code></td>
+<td>any</td>
+<td>City totals &amp; levels; per-facility grid</td>
+</tr>
+<tr>
+<td></td>
+<td><code>PUT /admin/inventory/{facility_id}</code></td>
+<td>admin</td>
+<td>Set or adjust units</td>
+</tr>
+<tr>
+<td>Notifications</td>
+<td><code>GET /notifications</code></td>
+<td>any</td>
+<td>Feed (<code>since_id</code>, <code>unread_only</code>)</td>
+</tr>
+<tr>
+<td></td>
+<td><code>POST /notifications/{id}/read</code> · <code>POST /notifications/read-all</code></td>
+<td>any</td>
+<td>Mark read</td>
+</tr>
+<tr>
+<td>AI</td>
+<td><code>GET /matcher/requests/{id}</code></td>
+<td>admin, owner</td>
+<td>Ranked donors</td>
+</tr>
+<tr>
+<td></td>
+<td><code>POST /matcher/requests/{id}/notify</code></td>
+<td>admin</td>
+<td>Alert selected donors</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /screener/status</code> · <code>POST /screener/assess</code> · <code>POST /screener/chat</code></td>
+<td>any</td>
+<td>AI screener</td>
+</tr>
+<tr>
+<td>Admin: users</td>
+<td><code>GET /admin/users/</code> · <code>GET /admin/users/{id}</code></td>
+<td>admin</td>
+<td>List / view users</td>
+</tr>
+<tr>
+<td></td>
+<td><code>PUT /admin/users/{id}/role</code></td>
+<td>admin</td>
+<td>Change role / active / approved</td>
+</tr>
+<tr>
+<td></td>
+<td><code>POST /admin/users/{id}/approve-donor·activate·deactivate·assign-admin</code></td>
+<td>admin</td>
+<td>Account actions</td>
+</tr>
+<tr>
+<td>Admin: donors</td>
+<td><code>GET /admin/donors/pending·all·availability·{id}</code></td>
+<td>admin</td>
+<td>Donor registrations &amp; stats</td>
+</tr>
+<tr>
+<td></td>
+<td><code>POST /admin/donors/{id}/approve</code> · <code>…/reject</code></td>
+<td>admin</td>
+<td>Approve / reject donor</td>
+</tr>
+<tr>
+<td>Admin: requests</td>
+<td><code>GET /admin/blood-requests</code> · <code>GET /admin/blood-requests/{id}</code></td>
+<td>admin</td>
+<td>List / view</td>
+</tr>
+<tr>
+<td></td>
+<td><code>POST …/{id}/approve</code> · <code>POST …/{id}/reject</code> · <code>PUT …/{id}/status</code></td>
+<td>admin</td>
+<td>Workflow transitions</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /admin/system-activity</code></td>
+<td>admin</td>
+<td>System counters</td>
+</tr>
+<tr>
+<td>Admin: operations</td>
+<td><code>POST /admin/donations</code> · <code>GET /admin/donations</code></td>
+<td>admin</td>
+<td>Record / list donations</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /admin/analytics/overview</code></td>
+<td>admin</td>
+<td>Analytics dashboard data</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /admin/audit-logs</code> · <code>GET /admin/audit-logs/export</code></td>
+<td>admin</td>
+<td>Audit trail; CSV</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /admin/reports/{donors·requests·inventory·donations}.csv</code></td>
+<td>admin</td>
+<td>CSV reports</td>
+</tr>
+<tr>
+<td></td>
+<td><code>GET /admin/sms/status</code> · <code>GET /admin/sms-log</code> · <code>POST /admin/sms/test</code></td>
+<td>admin</td>
+<td>SMS console</td>
+</tr>
+<tr>
+<td>Legacy dashboards</td>
+<td><code>GET /dashboard/user</code> · <code>GET /dashboard/admin/analytics</code> · <code>GET /dashboard/admin/export-report</code></td>
+<td>any / admin</td>
+<td>Phase 1 dashboard endpoints</td>
+</tr>
+<tr>
+<td>App</td>
+<td><code>GET /</code> → <code>/app/</code> · <code>GET /api</code> · <code>GET /health</code></td>
+<td>public</td>
+<td>Frontend redirect, API info, health check</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="appendix-b--configuration-reference">Appendix B — Configuration reference</h2>
+<p>All options live in <code>.env</code> (copy <code>.env.example</code>). Only <code>SECRET_KEY</code> is required.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DATABASE_URL</code></td>
+<td><code>sqlite:///./blood_donation.db</code></td>
+<td>SQLite, <code>postgresql+psycopg2://…</code> or <code>mysql+pymysql://…</code></td>
+</tr>
+<tr>
+<td><code>SECRET_KEY</code></td>
+<td><em>(required)</em></td>
+<td>JWT signing key: <code>python -c &quot;import secrets; print(secrets.token_urlsafe(64))&quot;</code></td>
+</tr>
+<tr>
+<td><code>ACCESS_TOKEN_EXPIRE_MINUTES</code></td>
+<td><code>60</code></td>
+<td>Login session length</td>
+</tr>
+<tr>
+<td><code>PORT</code></td>
+<td><code>9090</code></td>
+<td>Port used by <code>run.py</code></td>
+</tr>
+<tr>
+<td><code>CORS_ORIGINS</code></td>
+<td><code>http://localhost:3000,http://localhost:5173</code></td>
+<td>Extra allowed origins (the built-in frontend doesn't need any)</td>
+</tr>
+<tr>
+<td><code>DONATION_COOLDOWN_DAYS</code></td>
+<td><code>90</code></td>
+<td>Days between donations</td>
+</tr>
+<tr>
+<td><code>STOCK_CRITICAL_UNITS</code> / <code>STOCK_LOW_UNITS</code></td>
+<td><code>10</code> / <code>25</code></td>
+<td>City-wide stock levels per group</td>
+</tr>
+<tr>
+<td><code>FACILITY_LOW_UNITS</code></td>
+<td><code>3</code></td>
+<td>Per-facility low-stock alert threshold</td>
+</tr>
+<tr>
+<td><code>ALERT_TOP_N_DONORS</code></td>
+<td><code>10</code></td>
+<td>Donors alerted automatically per request</td>
+</tr>
+<tr>
+<td><code>SMS_MODE</code></td>
+<td><code>auto</code></td>
+<td><code>auto</code> (Textbelt if a key is set), <code>textbelt</code>, or <code>demo</code></td>
+</tr>
+<tr>
+<td><code>TEXTBELT_API_KEY</code></td>
+<td><em>(unset)</em></td>
+<td>Textbelt key (<code>textbelt</code> = 1 free SMS/day)</td>
+</tr>
+<tr>
+<td><code>GEMINI_API_KEY</code> / <code>GEMINI_MODEL</code></td>
+<td><em>(unset)</em> / <code>gemini-2.0-flash</code></td>
+<td>Google Gemini for screener chat</td>
+</tr>
+<tr>
+<td><code>GROQ_API_KEY</code> / <code>GROQ_MODEL</code></td>
+<td><em>(unset)</em> / <code>llama-3.1-8b-instant</code></td>
+<td>Groq for screener chat</td>
+</tr>
+<tr>
+<td><code>LLM_PROVIDER</code></td>
+<td><code>auto</code></td>
+<td><code>auto</code>, <code>gemini</code>, <code>groq</code> or <code>fallback</code></td>
+</tr>
+<tr>
+<td><code>SEED_ADMIN_PASSWORD</code> / <code>SEED_USER_PASSWORD</code></td>
+<td><code>Admin@12345</code> / <code>Password@123</code></td>
+<td>Passwords created by <code>seed.py</code> (the admin one must be set explicitly for a remote database)</td>
+</tr>
+</tbody>
+</table></div>
+</main></body></html>

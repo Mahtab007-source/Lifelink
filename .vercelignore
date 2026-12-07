@@ -1,0 +1,34 @@
+# Never upload secrets or local data
+.env
+.env.*
+*.db
+*.db.*
+*.sqlite
+*.sqlite3
+.neon
+
+# Not needed at runtime (migrations and seeding run from your machine)
+.venv
+node_modules
+/package.json
+/package-lock.json
+/neon.ts
+/tests
+/scripts
+/docs
+/alembic
+/alembic.ini
+/migrate.py
+/seed.py
+/create_admin.py
+/setup_database.py
+/use_sqlite.py
+/test_server.py
+/run.py
+/.vscode
+/.claude
+/.agents
+/.cursor
+/*.md
+__pycache__
+.pytest_cache
